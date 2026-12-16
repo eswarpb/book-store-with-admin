@@ -102,7 +102,18 @@ const verifyStripe=async(req,res)=>{
             res.json({success:true})
         }
         else{
-            await orderModel.findOneAndDelete(orderId)
+            if (success !== "false" || typeof orderId !== "string" || !/^[a-fA-F0-9]{24}$/.test(orderId) ||
+                typeof userId !== "string" || !userId) {
+                return res.json({success:false})
+            }
+
+            await orderModel.findOneAndDelete({
+                _id:orderId,
+                userId,
+                paymentMethod:"Stripe",
+                payment:false,
+                status:{$in:["Order placed","Order Placed"]}
+            })
             res.json({success:false})
         }
 
