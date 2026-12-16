@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react'
+import { useContext, useState } from 'react'
 import Title from '../components/Title'
 import CartTotal from '../components/CartTotal'
 import axios from "axios"
@@ -6,8 +6,9 @@ import Footer from "../components/Footer"
 import { ShopContext } from '../context/ShopContext'
 
 const PlaceOrder = () => {
-  const {books,navigate,token,cartItems,setCartItems,getCartAmount,delivery_charges,backendurl}=useContext(ShopContext)
+  const {books,navigate,token,cartItems,setCartItems,backendurl}=useContext(ShopContext)
   const [method,setMethod]=useState('cod')
+  const [checkoutError,setCheckoutError]=useState('')
   const [formData,setFormData]=useState({
     firstName:'',
     lastName:'',
@@ -27,28 +28,17 @@ const PlaceOrder = () => {
   }
   const onSubmitHandler=async(event)=>{
     event.preventDefault()
+    setCheckoutError('')
     try{
-         let orderItems=[]
-         for(const itemId in cartItems){
-          if(cartItems[itemId]>0){
-            const itemInfo = books.find((book)=>book._id===itemId)
-            if(itemInfo){
-              orderItems.push({
-               
-                  ...itemInfo,
-                  quantity:cartItems[itemId]
-              })
-            }
-          }
-
-         }
-         let orderData={
+         const orderItems=Object.entries(cartItems)
+          .filter(([id,quantity])=>quantity > 0 && books.some((book)=>book._id === id))
+          .map(([_id,quantity])=>({_id,quantity}))
+         const orderData={
           address:formData,
-          items:orderItems,
-          amount:getCartAmount()+delivery_charges
+          items:orderItems
          }
          switch(method){
-          case "cod":
+          case "cod": {
             const response= await axios.post(backendurl+'/api/order/place',orderData,{headers:{token}})
             console.log(response.data)
             if(response.data.success) {
@@ -56,19 +46,21 @@ const PlaceOrder = () => {
               navigate('/orders')
             }
             else {
-              toast.error(response.data.message)
+              setCheckoutError(response.data.message)
             }
             break;
-            case 'stripe':
+          }
+            case 'stripe': {
               const responseStripe=await axios.post(backendurl+'/api/order/stripe',orderData,{headers:{token}})
                if(responseStripe.data.success){
                 const {session_url}=responseStripe.data
                 window.location.replace(session_url)
                }
                else{
-                toast.error(responseStripe.data.message)
+                setCheckoutError(responseStripe.data.message)
                }
                break;
+            }
             default:
 
               break;
@@ -78,7 +70,7 @@ const PlaceOrder = () => {
     }
     catch(error){
       console.log(error)
-      toast.error(error.message)
+      setCheckoutError(error.message)
 
     }
   }
@@ -132,6 +124,7 @@ const PlaceOrder = () => {
 
           </div>
           <div>
+            {checkoutError && <p role='alert'>{checkoutError}</p>}
             <button type='submit' className='btn-secondaryOne'>Place Order</button>
           </div>
 

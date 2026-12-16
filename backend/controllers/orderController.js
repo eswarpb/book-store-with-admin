@@ -1,20 +1,64 @@
 import orderModel from "../models/orderModel.js"
 import userModel from "../models/uesrModel.js"
+import productModel from "../models/productModel.js"
 import Stripe from "stripe"
 
 
-const currency='INR'
-const deliveryCharges=150
+const currency='inr'
+const deliveryAmount=15000 // paise
 
 const stripe=new Stripe(process.env.STRIPE_KEY)
 
+const priceOrder=async(requestedItems)=>{
+    if (!Array.isArray(requestedItems) || requestedItems.length === 0){
+        throw new Error("Your cart is empty")
+    }
+
+    const requested=requestedItems.map((item)=>{
+        if (typeof item?._id !== "string" || !/^[0-9a-f]{24}$/i.test(item._id)){
+            throw new Error("Invalid product ID")
+        }
+        if (!Number.isSafeInteger(item.quantity) || item.quantity < 1){
+            throw new Error("Quantity must be a positive whole number")
+        }
+        return {id:item._id.toLowerCase(),quantity:item.quantity}
+    })
+    const ids=[...new Set(requested.map(({id})=>id))]
+    const products=await productModel.find({_id:{$in:ids}}).lean()
+    const catalog=new Map(products.map((product)=>[String(product._id),product]))
+
+    let total=deliveryAmount
+    const pricedItems=requested.map(({id,quantity})=>{
+        const product=catalog.get(id)
+        if (!product){
+            throw new Error("A book in your cart is no longer available")
+        }
+        const unitAmount=Math.round(product.price * 100)
+        if (!Number.isSafeInteger(unitAmount) || unitAmount < 0 || unitAmount / 100 !== product.price){
+            throw new Error("A book in your cart has an invalid price")
+        }
+        total+=unitAmount * quantity
+        if (!Number.isSafeInteger(total)){
+            throw new Error("Order total is too large")
+        }
+        return {item:{...product,quantity},unitAmount}
+    })
+
+    const amount=total / 100
+    if (Math.round(amount * 100) !== total){
+        throw new Error("Order total is too large")
+    }
+    return {pricedItems,amount}
+}
+
 const placeOrder=async(req,res)=>{
     try{
-        const {userId,items,amount,address}=req.body
+        const {userId,items:requestedItems,address}=req.body
+        const {pricedItems,amount}=await priceOrder(requestedItems)
         
         const orderData={
             userId,
-            items,
+            items:pricedItems.map(({item})=>item),
             amount,
             address,
             paymentMethod:"COD",
@@ -36,12 +80,13 @@ const placeOrder=async(req,res)=>{
 
 const placeOrderStripe=async(req,res)=>{
     try{
-        const {userId,items,amount,address}=req.body
+        const {userId,items:requestedItems,address}=req.body
+        const {pricedItems,amount}=await priceOrder(requestedItems)
         const {origin} =req.headers
         
         const orderData={
             userId,
-            items,
+            items:pricedItems.map(({item})=>item),
             amount,
             address,
             paymentMethod:"Stripe",
@@ -50,13 +95,13 @@ const placeOrderStripe=async(req,res)=>{
         }
         const newOrder =new orderModel(orderData)
         await newOrder.save()
-        const line_items=items.map((item)=>({
+        const line_items=pricedItems.map(({item,unitAmount})=>({
             price_data:{
                 currency:currency,
                 product_data:{
                     name:item.name 
                 },
-                unit_amount:item.price*100
+                unit_amount:unitAmount
                 
             },
             quantity:item.quantity
@@ -67,7 +112,7 @@ const placeOrderStripe=async(req,res)=>{
                 product_data:{
                     name:'Delivery Charges'
                 },
-                unit_amount:deliveryCharges*100
+                unit_amount:deliveryAmount
                 
             },
             quantity: 1
