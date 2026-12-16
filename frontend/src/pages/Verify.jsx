@@ -1,42 +1,31 @@
-import React, { useContext, useEffect } from 'react'
+import { useContext, useEffect } from 'react'
 import { ShopContext } from '../context/ShopContext'
 import { useSearchParams } from 'react-router-dom'
 import axios from 'axios'
+import { toast } from 'react-toastify'
 
 const Verify = () => {
   const {navigate,token,setCartItems,backendurl}=useContext(ShopContext)
-  const [searchParams,SetSearchParams]=useSearchParams()
-  const success=searchParams.get('success')
+  const [searchParams]=useSearchParams()
   const orderId=searchParams.get('orderId')
 
-
-  const verifyPayment=async()=>{
-    try{
-      if(!token){
-        return null
-      }
-      const response=await axios.post(backendurl+'/api/order/verifystripe',{success,orderId},{headers:{token}})
-      if(response.data.success){
-        setCartItems({})
-        navigate('/orders')
-      }
-      else{
-        navigate('/')
-      }
-    }
-    catch(error){
-      console.log(error)
-        toast.error(error.message)
-      
-    }
-  }
   useEffect(()=>{
-    verifyPayment()
-  },[token])
-  return (
+    if (!token) return
 
-    <div>Verify</div>
-  )
+    const verifyPayment=async()=>{
+      try{
+        const {data}=await axios.post(backendurl+'/api/order/verifystripe',{orderId},{headers:{token}})
+        if (data.cartCleared) setCartItems({})
+        navigate(data.success ? '/orders' : '/')
+      }
+      catch(error){
+        toast.error(error.message)
+      }
+    }
+    verifyPayment()
+  },[backendurl,navigate,orderId,setCartItems,token])
+
+  return <div>Verify</div>
 }
 
 export default Verify
